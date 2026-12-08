@@ -1,0 +1,18 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Lamer AI Project"
+            }
+        ],
+        "Category": "Utilities",
+        "Description": "A native panel chat companion for your local Lamer AI assistant.",
+        "Icon": "lamer-ai",
+        "Id": "com.lamersparky.lamerai",
+        "Name": "Lamer AI",
+        "Version": "0.12",
+        "Website": "https://lamersparky.github.io/let-there-be-source/"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

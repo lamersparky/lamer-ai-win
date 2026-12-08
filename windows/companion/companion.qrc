@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/windows/companion">
+    <file>Companion.qml</file>
+  </qresource>
+</RCC>

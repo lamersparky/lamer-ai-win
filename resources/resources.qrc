@@ -1,0 +1,37 @@
+<RCC>
+  <qresource prefix="/icons">
+    <file alias="brain-circuit.svg">brain-circuit.svg</file>
+    <file alias="icon-nuke.svg">icon-nuke.svg</file>
+    <file alias="icon-eject.svg">icon-eject.svg</file>
+    <file alias="icon-plugins.svg">icon-plugins.svg</file>
+  </qresource>
+  <qresource prefix="/artwork">
+    <file alias="lamer-team.jpg">lamer-team.jpg</file>
+    <file alias="lamer-observatory.jpg">lamer-observatory.jpg</file>
+  </qresource>
+  <qresource prefix="/ui-sprites">
+    <file alias="brand-logo.png">ui-sprites/brand-logo.png</file>
+    <file alias="logo.png">ui-sprites/logo.png</file>
+    <file alias="studio.png">ui-sprites/studio.png</file>
+    <file alias="icon-down-arrow.png">ui-sprites/icon-down-arrow.png</file>
+    <file alias="icon-up-arrow.png">ui-sprites/icon-up-arrow.png</file>
+    <file alias="icon-power.png">ui-sprites/icon-power.png</file>
+    <file alias="icon-folder.png">ui-sprites/icon-folder.png</file>
+    <file alias="button-save.png">ui-sprites/button-save.png</file>
+    <file alias="button-clear.png">ui-sprites/button-clear.png</file>
+    <file alias="button-send.png">ui-sprites/button-send.png</file>
+    <file alias="button-cancel.png">ui-sprites/button-cancel.png</file>
+    <file alias="button-apply.png">ui-sprites/button-apply.png</file>
+    <file alias="button-ok.png">ui-sprites/button-ok.png</file>
+    <file alias="button-close.png">ui-sprites/button-close.png</file>
+    <file alias="button-pause.png">ui-sprites/button-pause.png</file>
+    <file alias="button-resume.png">ui-sprites/button-resume.png</file>
+    <file alias="button-stop.png">ui-sprites/button-stop.png</file>
+    <file alias="button-back.png">ui-sprites/button-back.png</file>
+    <file alias="button-next.png">ui-sprites/button-next.png</file>
+    <file alias="button-up.png">ui-sprites/button-up.png</file>
+    <file alias="button-down.png">ui-sprites/button-down.png</file>
+    <file alias="button-minimize.png">ui-sprites/button-minimize.png</file>
+    <file alias="button-maximize.png">ui-sprites/button-maximize.png</file>
+  </qresource>
+</RCC>
