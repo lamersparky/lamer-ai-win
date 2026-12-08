@@ -1,0 +1,4 @@
+LAMER-AI WINDOWS FORK 0.0
+Status: INITIAL SOURCE FORK / NOT RELEASE READY
+No Windows compilation or clean Windows 10 runtime test has been performed.
+See README-WINDOWS.md for implemented foundations and remaining port work.
