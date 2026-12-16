@@ -68,8 +68,10 @@
 #include <QSizeGrip>
 #include <QProcessEnvironment>
 #include <QWindow>
+#ifndef Q_OS_WIN
 #include <signal.h>
 #include <unistd.h>
+#endif
 #include <QTimer>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -1222,7 +1224,9 @@ AssistantPopup::AssistantPopup(QWidget *parent)
         if (serverRecovered_ && serverProcess_.state() == QProcess::NotRunning) {
             if (recoveredServerProcessMatches()) {
                 setStatus(QStringLiteral("Recovered llama-server did not stop gracefully · terminating process"), QStringLiteral("error"));
+#ifndef Q_OS_WIN
                 ::kill(static_cast<pid_t>(recoveredServerPid_), SIGKILL);
+#endif
             }
             return;
         }
@@ -3244,6 +3248,11 @@ QString AssistantPopup::findServerExecutable() const
 
 void AssistantPopup::persistServerIdentity()
 {
+#ifdef Q_OS_WIN
+    // Native Windows process identity/recovery is a separate porting task.
+    // Do not persist Linux /proc identity fields on this platform.
+    return;
+#else
     const qint64 pid = static_cast<qint64>(serverProcess_.processId());
     const QString bootId = linuxBootId();
     const QString startTicks = linuxProcessStartTicks(pid);
@@ -3259,6 +3268,7 @@ void AssistantPopup::persistServerIdentity()
     settings.setValue(QStringLiteral("server/lastBootId"), bootId);
     settings.setValue(QStringLiteral("server/lastStartTicks"), startTicks);
     settings.sync();
+#endif
 }
 
 void AssistantPopup::clearServerIdentity()
@@ -3282,13 +3292,25 @@ void AssistantPopup::clearServerIdentity()
 
 bool AssistantPopup::recoveredServerProcessMatches() const
 {
+#ifdef Q_OS_WIN
+    // Windows process identity validation has not been implemented yet.
+    return false;
+#else
     return isExpectedLlamaServerProcess(recoveredServerPid_, modelPath_, serverPort_,
                                         serverExecutable_, recoveredServerBootId_,
                                         recoveredServerStartTicks_);
+#endif
 }
 
 void AssistantPopup::recoverExistingServer()
 {
+#ifdef Q_OS_WIN
+    // The current recovery implementation relies on Linux /proc metadata.
+    // Clear any stale record rather than risk adopting or terminating an
+    // unrelated process on Windows.
+    clearServerIdentity();
+    return;
+#else
     struct Candidate {
         qint64 pid = 0;
         int port = 0;
@@ -3394,6 +3416,7 @@ void AssistantPopup::recoverExistingServer()
     settings.sync();
 
     beginRecoveredServerCheck();
+#endif
 }
 
 void AssistantPopup::beginRecoveredServerCheck()
@@ -3828,6 +3851,12 @@ void AssistantPopup::beginServerShutdown(bool force)
         setLoadButtonVisual(loadButton_, QStringLiteral("Unloading…"));
         setStatus(force ? QStringLiteral("Force unloading recovered llama-server…")
                         : QStringLiteral("Unloading recovered model…"), QStringLiteral("loading"));
+#ifdef Q_OS_WIN
+        // Recovered-process control is intentionally disabled until native
+        // Windows process identity and graceful-shutdown support are complete.
+        checkRecoveredServerExit();
+        return;
+#else
         if (::kill(static_cast<pid_t>(recoveredServerPid_), SIGTERM) != 0) {
             checkRecoveredServerExit();
             return;
@@ -3835,6 +3864,7 @@ void AssistantPopup::beginServerShutdown(bool force)
         recoveredServerPollTimer_.start();
         serverKillTimer_.start(force ? 900 : 3000);
         return;
+#endif
     }
 
     if (serverProcess_.state() == QProcess::NotRunning) {
@@ -3904,6 +3934,7 @@ void AssistantPopup::stopServer()
     }
 
     if (serverRecovered_ && serverProcess_.state() == QProcess::NotRunning) {
+#ifndef Q_OS_WIN
         if (recoveredServerProcessMatches()) {
             const pid_t pid = static_cast<pid_t>(recoveredServerPid_);
             ::kill(pid, SIGTERM);
@@ -3913,6 +3944,7 @@ void AssistantPopup::stopServer()
             if (recoveredServerProcessMatches())
                 ::kill(pid, SIGKILL);
         }
+#endif
         clearServerIdentity();
     }
 

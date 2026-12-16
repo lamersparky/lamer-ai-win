@@ -71,7 +71,7 @@ QVariantMap systemTelemetry()
     if (GlobalMemoryStatusEx(&memory)) {
         result.insert(QStringLiteral("memoryTotalBytes"), QVariant::fromValue<qulonglong>(memory.ullTotalPhys));
         result.insert(QStringLiteral("memoryAvailableBytes"), QVariant::fromValue<qulonglong>(memory.ullAvailPhys));
-        result.insert(QStringLiteral("memoryLoadPercent"), memory.dwMemoryLoad);
+        result.insert(QStringLiteral("memoryLoadPercent"), QVariant::fromValue<quint32>(static_cast<quint32>(memory.dwMemoryLoad)));
     }
     // CPU temperature is intentionally not guessed. Windows does not expose a
     // reliable universal CPU/package temperature API through the base SDK.

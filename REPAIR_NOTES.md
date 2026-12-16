@@ -125,3 +125,11 @@ The directory-picker change is a defensive mitigation based on the code path and
 - Reader tools now disclose partial scans: listings report unreadable/oversized entries and files excluded by the aggregate-size limit; searches report unreadable directories/files, oversized files, and binary files they skip, and clipped search snippets end with an ellipsis.
 - Read Source File now distinguishes an explicitly requested short line range from a range clipped by the 1200-line cap, and explicitly reports per-line and total excerpt truncation.
 - Full Python source-regression suite passes. A native Qt build and live UI/tool round-trip remain the final checks on the target workstation.
+
+
+## First Windows CI compiler repair
+
+- Guarded the Linux-only `signal.h` and `unistd.h` includes and the recovered-server POSIX signal/sleep calls so MSVC does not compile Unix process APIs.
+- Disabled recovered-server process adoption on Windows until native Windows process identity validation and shutdown behavior are implemented. The owned `QProcess` lifecycle remains available; this avoids guessing at a PID or terminating an unrelated process.
+- Made the Windows memory-load telemetry value an explicit `quint32` QVariant to avoid MSVC's ambiguous `DWORD` conversion.
+- These changes address the first observed Windows CI compile errors. They do not constitute a completed process-recovery port or a release-ready Windows application.
