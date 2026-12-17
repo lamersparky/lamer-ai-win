@@ -12,6 +12,8 @@ required_workflow = (
     "ref: 7b923e60af99239b876f33c192b736623ab573cf",
     "path: third_party/llama.cpp",
     "-DLLAMA_BUILD_SERVER=ON",
+    "-DLLAMA_BUILD_TOOLS=ON",
+    "-DLLAMA_BUILD_IS_DEV=OFF",
     "-DBUILD_SHARED_LIBS=OFF",
     "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
     "-DGGML_NATIVE=OFF",
