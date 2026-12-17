@@ -139,7 +139,7 @@ jobs:
           $licenseRoot = Join-Path $PWD "package/third-party-licenses/llama.cpp"
           New-Item -ItemType Directory -Force -Path $licenseRoot | Out-Null
           Get-ChildItem $sourceRoot -Recurse -File |
-            Where-Object { $_.Name -match '^(LICENSE|COPYING|NOTICE)(\. |$|[-_])' } |
+            Where-Object { $_.Name -match '^(LICENSE|COPYING|NOTICE)(\.|$|[-_])' } |
             ForEach-Object {
               $relative = [System.IO.Path]::GetRelativePath($sourceRoot, $_.FullName)
               $destination = Join-Path $licenseRoot $relative
