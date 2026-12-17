@@ -1,0 +1,19 @@
+diff --git a/libpiper/CMakeLists.txt b/libpiper/CMakeLists.txt
+--- a/libpiper/CMakeLists.txt
++++ b/libpiper/CMakeLists.txt
+@@ -86,4 +86,7 @@ ExternalProject_Add(espeak_ng_external
+         -DCMAKE_INSTALL_PREFIX=${ESPEAKNG_INSTALL_DIR}
+         -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+         -DBUILD_SHARED_LIBS:BOOL=OFF
++        # These dependencies are separate CMake builds; match Piper's static MSVC CRT.
++        -DCMAKE_POLICY_DEFAULT_CMP0091:STRING=NEW
++        -DCMAKE_MSVC_RUNTIME_LIBRARY:STRING=MultiThreaded
+         -DCMAKE_POSITION_INDEPENDENT_CODE:BOOL=ON
+@@ -159,4 +162,7 @@ ExternalProject_Add(openjtalk_external
+         -DCMAKE_INSTALL_PREFIX=${OPENJTALK_BUILD_DIR}/install
+         -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+         -DBUILD_SHARED_LIBS:BOOL=OFF
++        # These dependencies are separate CMake builds; match Piper's static MSVC CRT.
++        -DCMAKE_POLICY_DEFAULT_CMP0091:STRING=NEW
++        -DCMAKE_MSVC_RUNTIME_LIBRARY:STRING=MultiThreaded
+         -DCMAKE_POSITION_INDEPENDENT_CODE:BOOL=ON

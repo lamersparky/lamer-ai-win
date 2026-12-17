@@ -11,6 +11,9 @@ checks = {
     "Piper executable remains configurable": 'qEnvironmentVariable("PIPER_EXECUTABLE")',
     "Piper voice remains configurable": 'qEnvironmentVariable("PIPER_VOICE")',
     "Voice model still requires matching JSON config": 'QFileInfo(path + QStringLiteral(".json")).isFile()',
+    "Windows Piper resolves from the portable runtime": 'runtime/piper/piper_exe.exe',
+    "Windows bundled voice is the LibriTTS high model": 'en_US-libritts-high.onnx',
+    "Windows voice is found in the application voices folder": 'QStringLiteral("voices")',
 }
 missing = [label for label, needle in checks.items() if needle not in text]
 for label in checks:

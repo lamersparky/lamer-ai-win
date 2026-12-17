@@ -59,4 +59,4 @@ set_target_properties(lamer-ai PROPERTIES
 
 include(GNUInstallDirs)
 install(TARGETS lamer-ai RUNTIME DESTINATION .)
-install(FILES LICENSE README-WINDOWS.md DESTINATION .)
+install(FILES LICENSE README.md DESTINATION .)

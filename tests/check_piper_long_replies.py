@@ -24,10 +24,10 @@ checks = {
         and "readySpeechFiles_.enqueue(pendingSpeechFile_)" in source
         and "currentSpeechPlaybackFile_ = readySpeechFiles_.dequeue()" in source,
     "only one playback process runs while Piper prepares the next section":
-        "speechPlaybackProcess_.state() == QProcess::NotRunning && !readySpeechFiles_.isEmpty()" in source
+        "!speechPlaybackRunning() && !readySpeechFiles_.isEmpty()" in source
         and "if (piperProcess_.state() != QProcess::NotRunning || !hasTextToSynthesize)" in source,
     "one-section lookahead prevents excessive temporary WAV accumulation":
-        "speechPlaybackProcess_.state() != QProcess::NotRunning && !readySpeechFiles_.isEmpty()" in source,
+        "speechPlaybackRunning() && !readySpeechFiles_.isEmpty()" in source,
     "the queue cap applies to complete replies, not individual chunks":
         "speechQueue_.size() > 4" in source
         and "speechQueue_.dequeue()" in source
