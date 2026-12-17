@@ -3225,10 +3225,30 @@ void AssistantPopup::populateModels()
 
 QString AssistantPopup::findServerExecutable() const
 {
+    // An explicit override is useful for development and for users who keep a
+    // separately managed llama.cpp build. The portable Windows package works
+    // without this setting because its server ships in ./runtime.
     const QString envPath = qEnvironmentVariable("LAMER_AI_SERVER");
-    if (!envPath.isEmpty() && QFileInfo::exists(envPath) && QFileInfo(envPath).isExecutable())
+    if (!envPath.isEmpty() && QFileInfo::exists(envPath) && QFileInfo(envPath).isFile())
         return QFileInfo(envPath).absoluteFilePath();
 
+#ifdef Q_OS_WIN
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList bundledCandidates = {
+        QDir(appDir).filePath(QStringLiteral("runtime/llama-server.exe")),
+        QDir(appDir).filePath(QStringLiteral("llama-server.exe"))
+    };
+    for (const QString &candidate : bundledCandidates) {
+        const QFileInfo info(candidate);
+        if (info.exists() && info.isFile())
+            return info.absoluteFilePath();
+    }
+
+    const QString fromPath = QStandardPaths::findExecutable(QStringLiteral("llama-server.exe"));
+    if (!fromPath.isEmpty())
+        return fromPath;
+    return QStandardPaths::findExecutable(QStringLiteral("llama-server"));
+#else
     const QString home = QDir::homePath();
     const QStringList candidates = {
         home + QStringLiteral("/git-src/llama.cpp/build/bin/llama-server"),
@@ -3244,6 +3264,7 @@ QString AssistantPopup::findServerExecutable() const
             return info.absoluteFilePath();
     }
     return QStandardPaths::findExecutable(QStringLiteral("llama-server"));
+#endif
 }
 
 void AssistantPopup::persistServerIdentity()
@@ -3654,8 +3675,13 @@ void AssistantPopup::loadOrUnloadModel()
 
     serverExecutable_ = findServerExecutable();
     if (serverExecutable_.isEmpty()) {
+#ifdef Q_OS_WIN
+        QMessageBox::warning(this, QStringLiteral("Bundled llama runtime missing"),
+            QStringLiteral("The portable package is missing runtime/llama-server.exe. Re-extract the complete LAMER-AI-WIN package. Developers can override the bundled server with the LAMER_AI_SERVER environment variable.\n\nNo separate llama installation is required for a complete package."));
+#else
         QMessageBox::warning(this, QStringLiteral("llama-server not found"),
             QStringLiteral("I couldn't find llama-server. Build the llama.cpp server target or set LAMER_AI_SERVER to its full path.\n\nNo terminal output is shown; diagnostics are kept in the Lamer AI log directory."));
+#endif
         return;
     }
 
