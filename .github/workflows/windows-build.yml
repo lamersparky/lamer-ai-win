@@ -1,4 +1,3 @@
-
 name: LAMER-AI Windows Build
 
 on:
@@ -20,6 +19,63 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Check out pinned llama.cpp
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 7b923e60af99239b876f33c192b736623ab573cf # v1.2.0
+          path: third_party/llama.cpp
+          persist-credentials: false
+
+      - name: Verify bundled runtime integration
+        run: python tests/check_bundled_llama_runtime.py
+
+      - name: Build bundled llama-server (portable CPU runtime)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $configure = @(
+            "-S", "third_party/llama.cpp",
+            "-B", "build-llama",
+            "-G", "Visual Studio 17 2022",
+            "-A", "x64",
+            "-DBUILD_SHARED_LIBS=OFF",
+            "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
+            "-DGGML_NATIVE=OFF",
+            "-DGGML_OPENMP=OFF",
+            "-DGGML_CCACHE=OFF",
+            "-DLLAMA_BUILD_COMMON=ON",
+            "-DLLAMA_BUILD_SERVER=ON",
+            "-DLLAMA_BUILD_TESTS=OFF",
+            "-DLLAMA_BUILD_TOOLS=OFF",
+            "-DLLAMA_BUILD_EXAMPLES=OFF",
+            "-DLLAMA_BUILD_APP=OFF",
+            "-DLLAMA_BUILD_UI=OFF",
+            "-DLLAMA_USE_PREBUILT_UI=OFF",
+            "-DLLAMA_OPENSSL=OFF"
+          )
+          & cmake @configure
+          if ($LASTEXITCODE -ne 0) {
+            throw "llama.cpp CMake configuration failed."
+          }
+
+          & cmake --build build-llama --config Release --target llama-server --parallel 4
+          if ($LASTEXITCODE -ne 0) {
+            throw "Building the pinned llama-server target failed."
+          }
+
+          $server = Get-ChildItem "build-llama/bin" -Filter "llama-server.exe" -Recurse -File |
+            Select-Object -First 1
+          if (!$server) {
+            throw "The pinned llama.cpp build did not produce llama-server.exe."
+          }
+
+          & $server.FullName --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "The bundled llama-server failed its --version smoke test."
+          }
+
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
@@ -33,10 +89,7 @@ jobs:
       - name: Configure CMake
         shell: pwsh
         run: |
-          cmake -S . -B build `
-            -G "Visual Studio 17 2022" `
-            -A x64 `
-            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
 
       - name: Compile LAMER-AI
         run: cmake --build build --config Release
@@ -57,20 +110,66 @@ jobs:
           Copy-Item LICENSE package/
           Copy-Item README.md package/
 
-          windeployqt `
-            --release `
-            --compiler-runtime `
-            --qmldir windows/companion `
-            --dir package `
-            package/LAMER-AI.exe
+          # Ship the pinned llama.cpp server beside LAMER-AI. GGUF models remain
+          # user-supplied and are never downloaded or embedded in the package.
+          $server = Get-ChildItem "build-llama/bin" -Filter "llama-server.exe" -Recurse -File |
+            Select-Object -First 1
+          if (!$server) {
+            throw "The bundled llama-server.exe is missing from build-llama/bin."
+          }
+
+          $runtime = Join-Path $PWD "package/runtime"
+          New-Item -ItemType Directory -Force -Path $runtime | Out-Null
+          Copy-Item $server.FullName (Join-Path $runtime "llama-server.exe")
+
+          & (Join-Path $runtime "llama-server.exe") --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "The packaged llama-server.exe failed its --version smoke test."
+          }
+
+          Set-Content -Path "package/LLAMA-CPP-VERSION.txt" -Value @(
+            "Bundled inference server: ggml-org/llama.cpp v1.2.0"
+            "Pinned commit: 7b923e60af99239b876f33c192b736623ab573cf"
+            "Build: Windows x64, CPU backend, static libraries, static MSVC runtime"
+            "Model files are intentionally supplied separately by the user."
+          )
+
+          # Keep upstream and bundled vendor license notices in the portable ZIP.
+          $sourceRoot = (Resolve-Path "third_party/llama.cpp").Path
+          $licenseRoot = Join-Path $PWD "package/third-party-licenses/llama.cpp"
+          New-Item -ItemType Directory -Force -Path $licenseRoot | Out-Null
+          Get-ChildItem $sourceRoot -Recurse -File |
+            Where-Object { $_.Name -match '^(LICENSE|COPYING|NOTICE)(\. |$|[-_])' } |
+            ForEach-Object {
+              $relative = [System.IO.Path]::GetRelativePath($sourceRoot, $_.FullName)
+              $destination = Join-Path $licenseRoot $relative
+              $directory = Split-Path $destination -Parent
+              New-Item -ItemType Directory -Force -Path $directory | Out-Null
+              Copy-Item $_.FullName $destination -Force
+            }
+
+          windeployqt --release --compiler-runtime --qmldir windows/companion --dir package package/LAMER-AI.exe
+
+      - name: Verify portable llama runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $server = "package/runtime/llama-server.exe"
+          if (!(Test-Path $server)) {
+            throw "The portable package does not contain runtime/llama-server.exe."
+          }
+          & $server --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "The llama runtime in the final portable package could not start."
+          }
+          if (!(Test-Path "package/third-party-licenses/llama.cpp/LICENSE")) {
+            throw "The llama.cpp license notice was not included in the package."
+          }
 
       - name: Create ZIP
         shell: pwsh
         run: |
-          Compress-Archive `
-            -Path package/* `
-            -DestinationPath LAMER-AI-Windows-x64.zip `
-            -Force
+          Compress-Archive -Path package/* -DestinationPath LAMER-AI-Windows-x64.zip -Force
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
