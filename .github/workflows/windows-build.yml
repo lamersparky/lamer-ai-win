@@ -240,7 +240,7 @@ jobs:
 
           # Include upstream and vendor licenses for the bundled inference runtime.
           $sourceRoot = (Resolve-Path "third_party/llama.cpp").Path
-          $llamaLicenseRoot = Join-Path $thirdParty "llama.cpp"
+          # Preserve the required portable path: third-party-licenses/llama.cpp.
           New-Item -ItemType Directory -Force -Path $llamaLicenseRoot | Out-Null
           Get-ChildItem $sourceRoot -Recurse -File |
             Where-Object { $_.Name -match '^(LICENSE|COPYING|NOTICE)(\.|$|[-_])' } |
