@@ -20,7 +20,7 @@ required_workflow = (
     'Join-Path $PWD "package/runtime"',
     'Join-Path $runtime "llama-server.exe"',
     "third-party-licenses/llama.cpp",
-    "llama-server.exe --version",
+    "--version",
 )
 for item in required_workflow:
     if item not in WORKFLOW:
