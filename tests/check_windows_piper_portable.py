@@ -47,6 +47,9 @@ checks = {
     "CI includes the Piper source archive and GPL license":
         'piper1-gpl-v1.9.2-source.zip' in WORKFLOW
         and 'third-party-licenses/piper1-gpl/COPYING' in WORKFLOW,
+    "Portable corresponding-source bundle includes the applied Windows build patch":
+        'Copy-Item "patches/piper-windows-static-crt.patch"' in WORKFLOW
+        and 'piper-windows-static-crt.patch")) { throw' in WORKFLOW,
     "README documents the portable runtime and voice licenses":
         'runtime/piper/piper_exe.exe' in README
         and 'en_US-libritts-high.onnx' in README
