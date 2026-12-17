@@ -916,7 +916,7 @@ void setPauseButtonVisual(QPushButton *button, bool paused)
 } // namespace
 
 AssistantPopup::AssistantPopup(QWidget *parent)
-    : QMainWindow(parent), trayIcon_(QIcon(QStringLiteral(":/icons/brain-circuit.svg")))
+    : QMainWindow(parent), trayIcon_(QIcon(QStringLiteral(":/icons/lamer-ai-win.ico")))
 {
     setWindowTitle(QStringLiteral("Lamer AI"));
     // Keep the original frameless, custom-designed window. Qt::Tool marks this

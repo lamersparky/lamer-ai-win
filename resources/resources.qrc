@@ -1,6 +1,7 @@
 <RCC>
   <qresource prefix="/icons">
     <file alias="brain-circuit.svg">brain-circuit.svg</file>
+    <file alias="lamer-ai-win.ico">lamer-ai-win.ico</file>
     <file alias="icon-nuke.svg">icon-nuke.svg</file>
     <file alias="icon-eject.svg">icon-eject.svg</file>
     <file alias="icon-plugins.svg">icon-plugins.svg</file>

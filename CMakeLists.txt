@@ -5,6 +5,9 @@ if(NOT WIN32)
     message(FATAL_ERROR "This CMake configuration is for the native Windows fork only.")
 endif()
 
+# Compile the native Windows executable icon resource.
+enable_language(RC)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -30,12 +33,15 @@ add_executable(lamer-ai
     src/plugins/aitoolsmanager.cpp
     src/plugins/aitoolsmanager.h
     resources/resources.qrc
+    resources/lamer-ai-win.rc
     windows/platform/windowsplatform.cpp
     windows/platform/windowsplatform.h
     windows/ipc/ipcserver.cpp
     windows/ipc/ipcserver.h
     windows/companion/companion.qrc
 )
+
+target_include_directories(lamer-ai PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/resources")
 
 target_link_libraries(lamer-ai PRIVATE
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Qml Qt6::Quick Qt6::Multimedia

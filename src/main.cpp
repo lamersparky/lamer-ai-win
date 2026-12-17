@@ -31,7 +31,7 @@ int main(int argc, char *argv[])
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs, true);
     QApplication app(argc, argv);
     QApplication::setQuitOnLastWindowClosed(false);
-    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/brain-circuit.svg")));
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/lamer-ai-win.ico")));
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("A local GGUF assistant for KDE Plasma with text-file attachments and large-file plugins."));
