@@ -6,6 +6,10 @@
 #include "plugins/resumebuilderplugin.h"
 
 #include <QFile>
+#ifdef Q_OS_WIN
+#include <QAudioOutput>
+#include <QMediaPlayer>
+#endif
 #include <QHash>
 #include <QJsonObject>
 #include <QMainWindow>
@@ -115,6 +119,8 @@ private slots:
     void setSpeechEnabled(bool enabled);
     void startNextSpeech();
     void finishSpeechPlayback();
+    bool speechPlaybackRunning() const;
+    void stopSpeechPlayback();
     void speakAssistantReply(const QString &answer, bool manualRequest = false);
     void updateAIToolsMenu();
     void saveAIToolSettings();
@@ -361,6 +367,11 @@ private:
     quint64 nextSpeechReplyId_ = 0;
     QProcess piperProcess_;
     QProcess speechPlaybackProcess_;
+#ifdef Q_OS_WIN
+    QMediaPlayer speechMediaPlayer_;
+    QAudioOutput speechAudioOutput_;
+    bool speechMediaPlaybackActive_ = false;
+#endif
     QTimer contextCountTimer_;
     bool requestWatchdogExpired_ = false;
     QVector<QJsonObject> conversation_;

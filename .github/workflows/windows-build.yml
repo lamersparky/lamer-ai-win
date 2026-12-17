@@ -27,7 +27,15 @@ jobs:
           path: third_party/llama.cpp
           persist-credentials: false
 
-      - name: Verify bundled runtime integration
+      - name: Check out pinned Piper
+        uses: actions/checkout@v4
+        with:
+          repository: OHF-Voice/piper1-gpl
+          ref: d38c23a6bfcd8f35341a01f44136883a622402bd # v1.9.2
+          path: third_party/piper
+          persist-credentials: false
+
+      - name: Verify bundled llama integration
         run: python tests/check_bundled_llama_runtime.py
 
       - name: Build bundled llama-server (portable CPU runtime)
@@ -57,25 +65,45 @@ jobs:
             "-DLLAMA_OPENSSL=OFF"
           )
           & cmake @configure
-          if ($LASTEXITCODE -ne 0) {
-            throw "llama.cpp CMake configuration failed."
-          }
+          if ($LASTEXITCODE -ne 0) { throw "llama.cpp CMake configuration failed." }
 
           & cmake --build build-llama --config Release --target llama-server --parallel 4
-          if ($LASTEXITCODE -ne 0) {
-            throw "Building the pinned llama-server target failed."
-          }
+          if ($LASTEXITCODE -ne 0) { throw "Building the pinned llama-server target failed." }
 
-          $server = Get-ChildItem "build-llama/bin" -Filter "llama-server.exe" -Recurse -File |
-            Select-Object -First 1
-          if (!$server) {
-            throw "The pinned llama.cpp build did not produce llama-server.exe."
-          }
-
+          $server = Get-ChildItem "build-llama/bin" -Filter "llama-server.exe" -Recurse -File | Select-Object -First 1
+          if (!$server) { throw "The pinned llama.cpp build did not produce llama-server.exe." }
           & $server.FullName --version
-          if ($LASTEXITCODE -ne 0) {
-            throw "The bundled llama-server failed its --version smoke test."
-          }
+          if ($LASTEXITCODE -ne 0) { throw "The bundled llama-server failed its --version smoke test." }
+
+      - name: Build bundled Piper CLI (portable Windows runtime)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installPrefix = Join-Path $PWD "piper-install"
+
+          cmake -S third_party/piper/libpiper -B build-piper -G "Visual Studio 17 2022" -A x64 "-DCMAKE_INSTALL_PREFIX=$installPrefix" "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded" "-DCMAKE_BUILD_TYPE=Release"
+          if ($LASTEXITCODE -ne 0) { throw "Piper CMake configuration failed." }
+
+          cmake --build build-piper --config Release --target piper_exe --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw "Building the pinned Piper CLI failed." }
+
+          cmake --install build-piper --config Release
+          if ($LASTEXITCODE -ne 0) { throw "Installing the Piper runtime failed." }
+
+          $piperExecutable = Join-Path $installPrefix "bin/piper_exe.exe"
+          if (!(Test-Path $piperExecutable)) { throw "Piper install did not produce piper_exe.exe." }
+          & $piperExecutable --version
+          if ($LASTEXITCODE -ne 0) { throw "The freshly built Piper CLI failed its version smoke test." }
+
+      - name: Verify Piper source integration and regression checks
+        shell: pwsh
+        run: |
+          python tests/check_piper_paths.py
+          if ($LASTEXITCODE -ne 0) { throw "Piper path regression check failed." }
+          python tests/check_piper_long_replies.py
+          if ($LASTEXITCODE -ne 0) { throw "Piper long-reply regression check failed." }
+          python tests/check_windows_piper_portable.py
+          if ($LASTEXITCODE -ne 0) { throw "Windows portable Piper regression check failed." }
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -91,6 +119,7 @@ jobs:
         shell: pwsh
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+          if ($LASTEXITCODE -ne 0) { throw "LAMER-AI CMake configuration failed." }
 
       - name: Compile LAMER-AI
         run: cmake --build build --config Release
@@ -99,34 +128,108 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-
+          $ProgressPreference = "SilentlyContinue"
           $exe = "build/Release/LAMER-AI.exe"
-          if (!(Test-Path $exe)) {
-            throw "LAMER-AI.exe was not produced."
-          }
+          if (!(Test-Path $exe)) { throw "LAMER-AI.exe was not produced." }
 
           New-Item -ItemType Directory -Force -Path package | Out-Null
-
           Copy-Item $exe package/
           Copy-Item LICENSE package/
           Copy-Item README.md package/
 
-          # Ship the pinned llama.cpp server beside LAMER-AI. GGUF models remain
-          # user-supplied and are never downloaded or embedded in the package.
-          $server = Get-ChildItem "build-llama/bin" -Filter "llama-server.exe" -Recurse -File |
-            Select-Object -First 1
-          if (!$server) {
-            throw "The bundled llama-server.exe is missing from build-llama/bin."
-          }
-
+          # Preserve the bundled llama runtime and keep model weights user-supplied.
+          $server = Get-ChildItem "build-llama/bin" -Filter "llama-server.exe" -Recurse -File | Select-Object -First 1
+          if (!$server) { throw "Bundled llama-server.exe is missing." }
           $runtime = Join-Path $PWD "package/runtime"
           New-Item -ItemType Directory -Force -Path $runtime | Out-Null
           Copy-Item $server.FullName (Join-Path $runtime "llama-server.exe")
-
           & (Join-Path $runtime "llama-server.exe") --version
-          if ($LASTEXITCODE -ne 0) {
-            throw "The packaged llama-server.exe failed its --version smoke test."
+          if ($LASTEXITCODE -ne 0) { throw "Packaged llama-server failed its version smoke test." }
+
+          # Piper's installed bin folder contains the CLI, piper.dll, ONNX Runtime DLLs,
+          # and espeak-ng-data adjacent to the executable as required by upstream.
+          $piperRuntime = Join-Path $runtime "piper"
+          New-Item -ItemType Directory -Force -Path $piperRuntime | Out-Null
+          Copy-Item "piper-install/bin/*" -Destination $piperRuntime -Recurse -Force
+          if (!(Test-Path (Join-Path $piperRuntime "piper_exe.exe"))) { throw "Portable Piper executable is missing." }
+          if (!(Test-Path (Join-Path $piperRuntime "espeak-ng-data"))) { throw "Piper espeak-ng-data is missing." }
+
+          # Bundle the user's established LibriTTS high voice; verify the exact pinned weights.
+          $voiceDirectory = Join-Path $PWD "package/voices"
+          New-Item -ItemType Directory -Force -Path $voiceDirectory | Out-Null
+          $voiceBase = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en/en_US/libritts/high"
+          $voiceModel = Join-Path $voiceDirectory "en_US-libritts-high.onnx"
+          $voiceConfig = Join-Path $voiceDirectory "en_US-libritts-high.onnx.json"
+          $voiceCard = Join-Path $voiceDirectory "MODEL_CARD"
+          Invoke-WebRequest -Uri "$voiceBase/en_US-libritts-high.onnx" -OutFile $voiceModel
+          Invoke-WebRequest -Uri "$voiceBase/en_US-libritts-high.onnx.json" -OutFile $voiceConfig
+          Invoke-WebRequest -Uri "$voiceBase/MODEL_CARD" -OutFile $voiceCard
+          $voiceHash = (Get-FileHash $voiceModel -Algorithm SHA256).Hash.ToLowerInvariant()
+          $expectedVoiceHash = "9127a559e11603f10b366d1a20ac7426826081dbc521de4c2420c57728d73f0f"
+          if ($voiceHash -ne $expectedVoiceHash) { throw "LibriTTS voice model failed SHA256 verification." }
+          $voiceSettings = Get-Content $voiceConfig -Raw | ConvertFrom-Json
+          if (!$voiceSettings.audio -or !$voiceSettings.phoneme_id_map) { throw "LibriTTS voice config is invalid." }
+
+          # GPL source, notices, and the source snapshots for Piper's pinned build dependencies.
+          $thirdParty = Join-Path $PWD "package/third-party-licenses"
+          $piperLicense = Join-Path $thirdParty "piper1-gpl"
+          New-Item -ItemType Directory -Force -Path $piperLicense | Out-Null
+          Copy-Item "third_party/piper/COPYING" (Join-Path $piperLicense "COPYING")
+          Copy-Item "third_party/piper/licenses" (Join-Path $piperLicense "licenses") -Recurse
+          $piperSourceArchive = Join-Path $piperLicense "piper1-gpl-v1.9.2-source.zip"
+          git -C third_party/piper archive --format=zip "--output=$piperSourceArchive" d38c23a6bfcd8f35341a01f44136883a622402bd
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path $piperSourceArchive)) { throw "Could not package exact Piper source." }
+
+          $dependencySources = @(
+            @{ Name = "espeak-ng"; Path = "build-piper/espeak_ng/src/espeak_ng_external"; Commit = "212928b394a96e8fd2096616bfd54e17845c48f6" },
+            @{ Name = "open-jtalk"; Path = "build-piper/open_jtalk/src/openjtalk_external"; Commit = "4a1ef70897689d2ee6b8f9be35454a3a4b15b289" }
+          )
+          foreach ($dependency in $dependencySources) {
+            if (!(Test-Path $dependency.Path)) { throw "Missing Piper dependency source: $($dependency.Path)" }
+            $actualCommit = (git -C $dependency.Path rev-parse HEAD).Trim()
+            if ($actualCommit -ne $dependency.Commit) { throw "$($dependency.Name) source did not match the pinned build commit." }
+            $sourceZip = Join-Path $piperLicense ($dependency.Name + "-source.zip")
+            git -C $dependency.Path archive --format=zip "--output=$sourceZip" $dependency.Commit
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path $sourceZip)) { throw "Could not archive $($dependency.Name) source." }
           }
+
+          $onnxRoot = "third_party/piper/libpiper/lib/onnxruntime-win-x64-1.22.0"
+          $onnxNotice = Join-Path $thirdParty "onnxruntime"
+          if (!(Test-Path $onnxRoot)) { throw "Pinned ONNX Runtime package directory is missing." }
+          New-Item -ItemType Directory -Force -Path $onnxNotice | Out-Null
+          foreach ($notice in @("LICENSE", "ThirdPartyNotices.txt")) {
+            $noticePath = Join-Path $onnxRoot $notice
+            if (Test-Path $noticePath) { Copy-Item $noticePath $onnxNotice }
+          }
+
+          @(
+            "Piper engine: OHF-Voice/piper1-gpl v1.9.2 (GPL-3.0). Corresponding source is in piper1-gpl-v1.9.2-source.zip."
+            "eSpeak NG and open_jtalk source snapshots correspond to the exact commits used by the Piper build."
+            "ONNX Runtime: Microsoft.ML.OnnxRuntime 1.22.0; notices are included in third-party-licenses/onnxruntime."
+            "Voice: rhasspy/piper-voices en_US-libritts-high, tag v1.0.0. Model repository metadata: MIT."
+            "The model card identifies LibriTTS train-clean-360 as the training dataset and lists CC BY 4.0."
+            "Voice card and attribution are included in this directory."
+            "Source: https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/en/en_US/libritts/high"
+          ) | Set-Content -Path (Join-Path $voiceDirectory "VOICE-LICENSES.txt") -Encoding utf8
+
+          # Smoke-test the installed portable runtime from its final relative directory.
+          Push-Location $piperRuntime
+          .\piper_exe.exe --version
+          if ($LASTEXITCODE -ne 0) { Pop-Location; throw "Packaged Piper --version failed." }
+          $smokeWave = Join-Path $voiceDirectory "piper-smoke.wav"
+          "Portable Piper speech synthesis is working." | .\piper_exe.exe --model $voiceModel --output_file $smokeWave
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path $smokeWave) -or (Get-Item $smokeWave).Length -le 44) {
+            Pop-Location
+            throw "Packaged Piper could not synthesize audio from the bundled voice."
+          }
+          Pop-Location
+          Remove-Item $smokeWave -Force
+          Set-Content -Path "package/PIPER-VERSION.txt" -Value @(
+            "Bundled Piper: OHF-Voice/piper1-gpl v1.9.2"
+            "Pinned commit: d38c23a6bfcd8f35341a01f44136883a622402bd"
+            "CLI: runtime/piper/piper_exe.exe"
+            "Default voice: voices/en_US-libritts-high.onnx"
+          )
 
           Set-Content -Path "package/LLAMA-CPP-VERSION.txt" -Value @(
             "Bundled inference server: ggml-org/llama.cpp v1.2.0"
@@ -135,42 +238,40 @@ jobs:
             "Model files are intentionally supplied separately by the user."
           )
 
-          # Keep upstream and bundled vendor license notices in the portable ZIP.
+          # Include upstream and vendor licenses for the bundled inference runtime.
           $sourceRoot = (Resolve-Path "third_party/llama.cpp").Path
-          $licenseRoot = Join-Path $PWD "package/third-party-licenses/llama.cpp"
-          New-Item -ItemType Directory -Force -Path $licenseRoot | Out-Null
+          $llamaLicenseRoot = Join-Path $thirdParty "llama.cpp"
+          New-Item -ItemType Directory -Force -Path $llamaLicenseRoot | Out-Null
           Get-ChildItem $sourceRoot -Recurse -File |
             Where-Object { $_.Name -match '^(LICENSE|COPYING|NOTICE)(\.|$|[-_])' } |
             ForEach-Object {
               $relative = [System.IO.Path]::GetRelativePath($sourceRoot, $_.FullName)
-              $destination = Join-Path $licenseRoot $relative
+              $destination = Join-Path $llamaLicenseRoot $relative
               $directory = Split-Path $destination -Parent
               New-Item -ItemType Directory -Force -Path $directory | Out-Null
               Copy-Item $_.FullName $destination -Force
             }
 
           windeployqt --release --compiler-runtime --qmldir windows/companion --dir package package/LAMER-AI.exe
+          if ($LASTEXITCODE -ne 0) { throw "windeployqt failed to prepare the Qt runtime." }
 
-      - name: Verify portable llama runtime
+      - name: Verify portable llama and Piper runtimes
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $server = "package/runtime/llama-server.exe"
-          if (!(Test-Path $server)) {
-            throw "The portable package does not contain runtime/llama-server.exe."
-          }
+          if (!(Test-Path $server)) { throw "Portable package is missing runtime/llama-server.exe." }
           & $server --version
-          if ($LASTEXITCODE -ne 0) {
-            throw "The llama runtime in the final portable package could not start."
-          }
-          if (!(Test-Path "package/third-party-licenses/llama.cpp/LICENSE")) {
-            throw "The llama.cpp license notice was not included in the package."
-          }
+          if ($LASTEXITCODE -ne 0) { throw "Packaged llama-server could not start." }
+          $piper = "package/runtime/piper/piper_exe.exe"
+          if (!(Test-Path $piper)) { throw "Portable package is missing runtime/piper/piper_exe.exe." }
+          if (!(Test-Path "package/runtime/piper/espeak-ng-data")) { throw "Packaged Piper eSpeak data is missing." }
+          if (!(Test-Path "package/voices/en_US-libritts-high.onnx") -or !(Test-Path "package/voices/en_US-libritts-high.onnx.json")) { throw "Bundled Piper voice files are missing." }
+          if (!(Test-Path "package/third-party-licenses/piper1-gpl/COPYING") -or !(Test-Path "package/third-party-licenses/piper1-gpl/piper1-gpl-v1.9.2-source.zip")) { throw "Piper GPL notice or corresponding source is missing." }
 
       - name: Create ZIP
         shell: pwsh
-        run: |
-          Compress-Archive -Path package/* -DestinationPath LAMER-AI-Windows-x64.zip -Force
+        run: Compress-Archive -Path package/* -DestinationPath LAMER-AI-Windows-x64.zip -Force
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4

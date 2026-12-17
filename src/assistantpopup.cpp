@@ -672,20 +672,28 @@ QString findPiperExecutable()
         if (configuredInfo.isFile() && configuredInfo.isExecutable())
             return configuredInfo.absoluteFilePath();
         const QString located = QStandardPaths::findExecutable(configured);
-        if (!located.isEmpty())
-            return located;
+        if (!located.isEmpty()) return located;
     }
-    // Prefer the user's dedicated virtual-environment installation before
-    // falling back to PATH. KDE-launched applications may not inherit the
-    // interactive shell's PATH, so this location must be checked explicitly.
+#ifdef Q_OS_WIN
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList bundledCandidates{
+        QDir(appDir).filePath(QStringLiteral("runtime/piper/piper_exe.exe")),
+        QDir(appDir).filePath(QStringLiteral("runtime/piper/piper.exe"))
+    };
+    for (const QString &candidate : bundledCandidates) {
+        const QFileInfo info(candidate);
+        if (info.isFile()) return info.absoluteFilePath();
+    }
+    return QStandardPaths::findExecutable(QStringLiteral("piper_exe.exe"));
+#else
     const QString localPiper = QDir::homePath() + QStringLiteral("/AI/piper/venv/bin/piper");
     const QFileInfo localPiperInfo(localPiper);
     if (localPiperInfo.isFile() && localPiperInfo.isExecutable())
         return localPiperInfo.absoluteFilePath();
-
     return QStandardPaths::findExecutable(QStringLiteral("piper"));
+#endif
 }
-
+#ifndef Q_OS_WIN
 QString findSpeechPlayerExecutable()
 {
     QString player = QStandardPaths::findExecutable(QStringLiteral("pw-play"));
@@ -695,6 +703,7 @@ QString findSpeechPlayerExecutable()
         player = QStandardPaths::findExecutable(QStringLiteral("aplay"));
     return player;
 }
+#endif
 
 void removeQueuedSpeechFiles(QQueue<QString> &files)
 {
@@ -705,10 +714,13 @@ void removeQueuedSpeechFiles(QQueue<QString> &files)
 QString findPiperVoiceModel()
 {
     const QString environmentVoice = qEnvironmentVariable("PIPER_VOICE").trimmed();
-    if (!environmentVoice.isEmpty() && isPiperVoiceModel(environmentVoice))
-        return QFileInfo(environmentVoice).absoluteFilePath();
-
-    const QStringList candidates{
+    if (!environmentVoice.isEmpty() && isPiperVoiceModel(environmentVoice)) return QFileInfo(environmentVoice).absoluteFilePath();
+    QStringList candidates; QStringList searchRoots;
+#ifdef Q_OS_WIN
+    const QString voiceDirectory = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("voices"));
+    candidates = {QDir(voiceDirectory).filePath(QStringLiteral("en_US-libritts-high.onnx"))}; searchRoots = {voiceDirectory};
+#else
+    candidates = {
         QDir::homePath() + QStringLiteral("/.local/share/piper/voices/en_US-lessac-medium.onnx"),
         QDir::homePath() + QStringLiteral("/.local/share/piper/en_US-lessac-medium.onnx"),
         QDir::homePath() + QStringLiteral("/AI/piper/voices/en_US-lessac-medium.onnx"),
@@ -716,27 +728,16 @@ QString findPiperVoiceModel()
         QStringLiteral("/usr/share/piper/voices/en_US-lessac-medium.onnx"),
         QStringLiteral("/usr/local/share/piper/voices/en_US-lessac-medium.onnx")
     };
-    for (const QString &candidate : candidates) {
-        if (isPiperVoiceModel(candidate))
-            return QFileInfo(candidate).absoluteFilePath();
-    }
-
-    const QStringList searchRoots{
-        QDir::homePath() + QStringLiteral("/.local/share/piper"),
-        QDir::homePath() + QStringLiteral("/AI/piper/voices"),
-        QDir::homePath() + QStringLiteral("/AI/voices"),
-        QStringLiteral("/usr/share/piper/voices"),
-        QStringLiteral("/usr/local/share/piper/voices")
+    searchRoots = {
+        QDir::homePath() + QStringLiteral("/.local/share/piper"), QDir::homePath() + QStringLiteral("/AI/piper/voices"),
+        QDir::homePath() + QStringLiteral("/AI/voices"), QStringLiteral("/usr/share/piper/voices"), QStringLiteral("/usr/local/share/piper/voices")
     };
+#endif
+    for (const QString &candidate : candidates) if (isPiperVoiceModel(candidate)) return QFileInfo(candidate).absoluteFilePath();
     for (const QString &root : searchRoots) {
-        if (!QDir(root).exists())
-            continue;
+        if (!QDir(root).exists()) continue;
         QDirIterator iterator(root, {QStringLiteral("*.onnx")}, QDir::Files, QDirIterator::Subdirectories);
-        while (iterator.hasNext()) {
-            const QString candidate = iterator.next();
-            if (isPiperVoiceModel(candidate))
-                return candidate;
-        }
+        while (iterator.hasNext()) { const QString candidate = iterator.next(); if (isPiperVoiceModel(candidate)) return candidate; }
     }
     return {};
 }
@@ -978,6 +979,24 @@ AssistantPopup::AssistantPopup(QWidget *parent)
             requestContextTokenCount(promptEdit_->toPlainText(), ++desktopContextRequestId_, QStringLiteral("desktop"));
     });
 
+#ifdef Q_OS_WIN
+    speechMediaPlayer_.setAudioOutput(&speechAudioOutput_); speechAudioOutput_.setVolume(1.0);
+    connect(&speechMediaPlayer_, &QMediaPlayer::mediaStatusChanged, this, [this](QMediaPlayer::MediaStatus status) {
+        if (status == QMediaPlayer::EndOfMedia) { speechMediaPlaybackActive_ = false; finishSpeechPlayback(); }
+    });
+    connect(&speechMediaPlayer_, &QMediaPlayer::errorOccurred, this, [this](QMediaPlayer::Error error, const QString &errorString) {
+        if (error == QMediaPlayer::NoError) return;
+        speechMediaPlaybackActive_ = false;
+        if (!speechCancellationRequested_) {
+            const QString detail = errorString.trimmed().isEmpty() ? QStringLiteral("Unknown Qt Multimedia error") : errorString.trimmed().left(240);
+            setStatus(QStringLiteral("Windows audio playback failed · %1").arg(detail), QStringLiteral("error"));
+            pendingSpeechChunks_.clear(); speechQueue_.clear(); removeQueuedSpeechFiles(readySpeechFiles_);
+            if (piperProcess_.state() != QProcess::NotRunning) { speechCancellationRequested_ = true; piperProcess_.terminate(); }
+        }
+        finishSpeechPlayback();
+    });
+#endif
+
     connect(&piperProcess_, &QProcess::started, this, [this] {
         if (!pendingSpeechText_.isEmpty()) {
             piperProcess_.write(pendingSpeechText_.toUtf8() + '\n');
@@ -993,7 +1012,7 @@ AssistantPopup::AssistantPopup(QWidget *parent)
             pendingSpeechFile_.clear();
             pendingSpeechText_.clear();
             if (piperProcess_.state() == QProcess::NotRunning &&
-                speechPlaybackProcess_.state() == QProcess::NotRunning)
+                !speechPlaybackRunning())
                 speechCancellationRequested_ = false;
             startNextSpeech();
             return;
@@ -1034,16 +1053,17 @@ AssistantPopup::AssistantPopup(QWidget *parent)
             pendingSpeechText_.clear();
             pendingSpeechChunks_.clear();
             if (piperProcess_.state() == QProcess::NotRunning &&
-                speechPlaybackProcess_.state() == QProcess::NotRunning)
+                !speechPlaybackRunning())
                 speechCancellationRequested_ = false;
             startNextSpeech();
         }
     });
+#ifndef Q_OS_WIN
     connect(&speechPlaybackProcess_, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
             this, [this](int exitCode, QProcess::ExitStatus exitStatus) {
         if (speechCancellationRequested_) {
             if (piperProcess_.state() == QProcess::NotRunning &&
-                speechPlaybackProcess_.state() == QProcess::NotRunning)
+                !speechPlaybackRunning())
                 speechCancellationRequested_ = false;
             finishSpeechPlayback();
             return;
@@ -1076,6 +1096,8 @@ AssistantPopup::AssistantPopup(QWidget *parent)
             finishSpeechPlayback();
         }
     });
+
+#endif
 
     trayIcon_.setToolTip(QStringLiteral("Lamer AI — local Gemma assistant"));
     connect(&trayIcon_, &QSystemTrayIcon::activated, this, &AssistantPopup::handleTrayActivation);
@@ -3941,11 +3963,11 @@ void AssistantPopup::stopServer()
     if (piperProcess_.state() != QProcess::NotRunning)
         piperProcess_.terminate();
     if (piperProcess_.state() == QProcess::NotRunning &&
-        speechPlaybackProcess_.state() == QProcess::NotRunning)
+        !speechPlaybackRunning())
         speechCancellationRequested_ = false;
-    if (speechPlaybackProcess_.state() != QProcess::NotRunning)
-        speechPlaybackProcess_.terminate();
-    if (speechPlaybackProcess_.state() == QProcess::NotRunning && !currentSpeechPlaybackFile_.isEmpty()) {
+    if (speechPlaybackRunning())
+        stopSpeechPlayback();
+    if (!speechPlaybackRunning() && !currentSpeechPlaybackFile_.isEmpty()) {
         QFile::remove(currentSpeechPlaybackFile_);
         currentSpeechPlaybackFile_.clear();
     }
@@ -4840,10 +4862,12 @@ void AssistantPopup::setSpeechEnabled(bool enabled)
                 const QSignalBlocker blocker(speakRepliesCheckBox_);
                 speakRepliesCheckBox_->setChecked(false);
             }
-            const QString missing = piperExecutable_.isEmpty()
-                ? QStringLiteral("Piper executable not found. Home: %1 · Expected: %2")
-                      .arg(QDir::homePath(),
-                           QDir::homePath() + QStringLiteral("/AI/piper/venv/bin/piper"))
+#ifdef Q_OS_WIN
+            const QString expectedPiperPath = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("runtime/piper/piper_exe.exe"));
+#else
+            const QString expectedPiperPath = QDir::homePath() + QStringLiteral("/AI/piper/venv/bin/piper");
+#endif
+            const QString missing = piperExecutable_.isEmpty() ? QStringLiteral("Piper executable not found · expected: %1").arg(expectedPiperPath)
                 : QStringLiteral("No Piper .onnx voice found. Use Voice… to select a local voice model.");
             setStatus(missing, QStringLiteral("error"));
             return;
@@ -4858,14 +4882,14 @@ void AssistantPopup::setSpeechEnabled(bool enabled)
         speechCancellationRequested_ = true;
         if (piperProcess_.state() != QProcess::NotRunning)
             piperProcess_.terminate();
-        if (speechPlaybackProcess_.state() != QProcess::NotRunning)
-            speechPlaybackProcess_.terminate();
-        if (speechPlaybackProcess_.state() == QProcess::NotRunning && !currentSpeechPlaybackFile_.isEmpty()) {
+        if (speechPlaybackRunning())
+            stopSpeechPlayback();
+        if (!speechPlaybackRunning() && !currentSpeechPlaybackFile_.isEmpty()) {
             QFile::remove(currentSpeechPlaybackFile_);
             currentSpeechPlaybackFile_.clear();
         }
         if (piperProcess_.state() == QProcess::NotRunning &&
-            speechPlaybackProcess_.state() == QProcess::NotRunning)
+            !speechPlaybackRunning())
             speechCancellationRequested_ = false;
     }
     QSettings().setValue(QStringLiteral("audio/speakReplies"), speechEnabled_);
@@ -4881,8 +4905,13 @@ void AssistantPopup::setSpeechEnabled(bool enabled)
 
 void AssistantPopup::choosePiperVoiceModel()
 {
+#ifdef Q_OS_WIN
+    const QString voiceStartDirectory = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("voices"));
+#else
+    const QString voiceStartDirectory = QDir::homePath() + QStringLiteral("/.local/share/piper");
+#endif
     showNonNativeFileDialog(this, QStringLiteral("Choose a local Piper voice model"),
-        QDir::homePath() + QStringLiteral("/.local/share/piper"),
+        voiceStartDirectory,
         QFileDialog::ExistingFile, QFileDialog::AcceptOpen,
         {QStringLiteral("Piper ONNX voices (*.onnx)"), QStringLiteral("All files (*)")},
         [this](const QString &path) {
@@ -4930,7 +4959,11 @@ void AssistantPopup::speakAssistantReply(const QString &answer, bool manualReque
                 process.waitForFinished(450);
             }
         };
+#ifdef Q_OS_WIN
+        stopSpeechPlayback();
+#else
         stopProcess(speechPlaybackProcess_);
+#endif
         stopProcess(piperProcess_);
         if (!pendingSpeechFile_.isEmpty())
             QFile::remove(pendingSpeechFile_);
@@ -4940,7 +4973,7 @@ void AssistantPopup::speakAssistantReply(const QString &answer, bool manualReque
             QFile::remove(currentSpeechPlaybackFile_);
         currentSpeechPlaybackFile_.clear();
         if (piperProcess_.state() == QProcess::NotRunning &&
-            speechPlaybackProcess_.state() == QProcess::NotRunning)
+            !speechPlaybackRunning())
             speechCancellationRequested_ = false;
 
         if (piperExecutable_.isEmpty())
@@ -4972,32 +5005,28 @@ void AssistantPopup::startNextSpeech()
     if (!hasTextToSynthesize && !hasReadyAudio)
         return;
 
+#ifndef Q_OS_WIN
     const QString player = findSpeechPlayerExecutable();
     if (player.isEmpty()) {
-        setStatus(QStringLiteral("Piper speech is ready, but no audio player was found (pw-play, paplay, or aplay)."),
-                  QStringLiteral("error"));
-        pendingSpeechChunks_.clear();
-        speechQueue_.clear();
-        removeQueuedSpeechFiles(readySpeechFiles_);
-        if (piperProcess_.state() != QProcess::NotRunning) {
-            speechCancellationRequested_ = true;
-            piperProcess_.terminate();
-        }
+        setStatus(QStringLiteral("Piper speech is ready, but no audio player was found (pw-play, paplay, or aplay)."), QStringLiteral("error"));
+        pendingSpeechChunks_.clear(); speechQueue_.clear(); removeQueuedSpeechFiles(readySpeechFiles_);
+        if (piperProcess_.state() != QProcess::NotRunning) { speechCancellationRequested_ = true; piperProcess_.terminate(); }
         return;
     }
-
-    // Playback is strictly sequential, but Piper can synthesize the next WAV
-    // while the current WAV is playing to avoid dead air between sections.
-    if (speechPlaybackProcess_.state() == QProcess::NotRunning && !readySpeechFiles_.isEmpty()) {
+#endif
+    if (!speechPlaybackRunning() && !readySpeechFiles_.isEmpty()) {
         currentSpeechPlaybackFile_ = readySpeechFiles_.dequeue();
-        speechPlaybackProcess_.setProgram(player);
-        speechPlaybackProcess_.setArguments({currentSpeechPlaybackFile_});
-        speechPlaybackProcess_.start();
+#ifdef Q_OS_WIN
+        speechMediaPlaybackActive_ = true;
+        speechMediaPlayer_.setSource(QUrl::fromLocalFile(currentSpeechPlaybackFile_));
+        speechMediaPlayer_.play();
+#else
+        speechPlaybackProcess_.setProgram(player); speechPlaybackProcess_.setArguments({currentSpeechPlaybackFile_}); speechPlaybackProcess_.start();
+#endif
     }
-
     // Keep at most one synthesized section waiting behind the current audio.
     // This smooths playback without allowing a very long reply to fill /tmp.
-    if (speechPlaybackProcess_.state() != QProcess::NotRunning && !readySpeechFiles_.isEmpty())
+    if (speechPlaybackRunning() && !readySpeechFiles_.isEmpty())
         return;
 
     if (piperProcess_.state() != QProcess::NotRunning || !hasTextToSynthesize)
@@ -5038,11 +5067,36 @@ void AssistantPopup::startNextSpeech()
 
 void AssistantPopup::finishSpeechPlayback()
 {
-    if (!currentSpeechPlaybackFile_.isEmpty())
-        QFile::remove(currentSpeechPlaybackFile_);
+#ifdef Q_OS_WIN
+    speechMediaPlaybackActive_ = false;
+    speechMediaPlayer_.stop();
+    speechMediaPlayer_.setSource(QUrl());
+#endif
+    if (!currentSpeechPlaybackFile_.isEmpty()) QFile::remove(currentSpeechPlaybackFile_);
     currentSpeechPlaybackFile_.clear();
     startNextSpeech();
 }
+
+bool AssistantPopup::speechPlaybackRunning() const
+{
+#ifdef Q_OS_WIN
+    return speechMediaPlaybackActive_;
+#else
+    return speechPlaybackProcess_.state() != QProcess::NotRunning;
+#endif
+}
+
+void AssistantPopup::stopSpeechPlayback()
+{
+#ifdef Q_OS_WIN
+    speechMediaPlaybackActive_ = false;
+    speechMediaPlayer_.stop();
+    speechMediaPlayer_.setSource(QUrl());
+#else
+    if (speechPlaybackProcess_.state() != QProcess::NotRunning) speechPlaybackProcess_.terminate();
+#endif
+}
+
 
 void AssistantPopup::postChatRequest(const QJsonObject &requestBody, ChatCompletionHandler handler)
 {
