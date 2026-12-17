@@ -189,6 +189,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $piperLicense | Out-Null
           Copy-Item "third_party/piper/COPYING" (Join-Path $piperLicense "COPYING")
           Copy-Item "third_party/piper/licenses" (Join-Path $piperLicense "licenses") -Recurse
+          Copy-Item "patches/piper-windows-static-crt.patch" (Join-Path $piperLicense "piper-windows-static-crt.patch")
           $piperSourceArchive = Join-Path $piperLicense "piper1-gpl-v1.9.2-source.zip"
           git -C third_party/piper archive --format=zip "--output=$piperSourceArchive" d38c23a6bfcd8f35341a01f44136883a622402bd
           if ($LASTEXITCODE -ne 0 -or !(Test-Path $piperSourceArchive)) { throw "Could not package exact Piper source." }
@@ -282,6 +283,7 @@ jobs:
           if (!(Test-Path "package/runtime/piper/espeak-ng-data")) { throw "Packaged Piper eSpeak data is missing." }
           if (!(Test-Path "package/voices/en_US-libritts-high.onnx") -or !(Test-Path "package/voices/en_US-libritts-high.onnx.json")) { throw "Bundled Piper voice files are missing." }
           if (!(Test-Path "package/third-party-licenses/piper1-gpl/COPYING") -or !(Test-Path "package/third-party-licenses/piper1-gpl/piper1-gpl-v1.9.2-source.zip")) { throw "Piper GPL notice or corresponding source is missing." }
+          if (!(Test-Path "package/third-party-licenses/piper1-gpl/piper-windows-static-crt.patch")) { throw "Piper Windows build patch is missing from corresponding source." }
 
       - name: Create ZIP
         shell: pwsh
