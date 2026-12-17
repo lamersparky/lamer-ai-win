@@ -81,6 +81,19 @@ jobs:
           $ErrorActionPreference = "Stop"
           $installPrefix = Join-Path $PWD "piper-install"
 
+          # Piper's eSpeak NG and open_jtalk dependencies are separate CMake builds.
+          # Patch both child configurations so every bundled dependency uses /MT.
+          $staticCrtPatch = Join-Path $PWD "patches/piper-windows-static-crt.patch"
+          if (!(Test-Path $staticCrtPatch)) { throw "Piper static-runtime patch is missing." }
+          git -C third_party/piper apply --check $staticCrtPatch
+          if ($LASTEXITCODE -ne 0) { throw "Piper static-runtime patch no longer applies cleanly." }
+          git -C third_party/piper apply $staticCrtPatch
+          if ($LASTEXITCODE -ne 0) { throw "Could not apply Piper static-runtime patch." }
+
+          $piperCmake = Get-Content "third_party/piper/libpiper/CMakeLists.txt" -Raw
+          $staticRuntimeEntries = [regex]::Matches($piperCmake, [regex]::Escape("-DCMAKE_MSVC_RUNTIME_LIBRARY:STRING=MultiThreaded")).Count
+          if ($staticRuntimeEntries -ne 2) { throw "Both Piper dependency builds must use the static MSVC runtime." }
+
           cmake -S third_party/piper/libpiper -B build-piper -G "Visual Studio 17 2022" -A x64 "-DCMAKE_INSTALL_PREFIX=$installPrefix" "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded" "-DCMAKE_BUILD_TYPE=Release"
           if ($LASTEXITCODE -ne 0) { throw "Piper CMake configuration failed." }
 
@@ -241,6 +254,7 @@ jobs:
           # Include upstream and vendor licenses for the bundled inference runtime.
           $sourceRoot = (Resolve-Path "third_party/llama.cpp").Path
           # Preserve the required portable path: third-party-licenses/llama.cpp.
+          $llamaLicenseRoot = Join-Path $thirdParty "llama.cpp"
           New-Item -ItemType Directory -Force -Path $llamaLicenseRoot | Out-Null
           Get-ChildItem $sourceRoot -Recurse -File |
             Where-Object { $_.Name -match '^(LICENSE|COPYING|NOTICE)(\.|$|[-_])' } |
