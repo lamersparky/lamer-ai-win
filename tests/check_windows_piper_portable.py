@@ -6,6 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "src/assistantpopup.cpp").read_text(encoding="utf-8")
 HEADER = (ROOT / "src/assistantpopup.h").read_text(encoding="utf-8")
 WORKFLOW = (ROOT / ".github/workflows/windows-build.yml").read_text(encoding="utf-8")
+PIPER_PATCH = (ROOT / "patches/piper-windows-static-crt.patch").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 CMAKE = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
 
@@ -30,6 +31,15 @@ checks = {
         and 'd38c23a6bfcd8f35341a01f44136883a622402bd' in WORKFLOW,
     "CI builds the actual Piper CLI target":
         '--target piper_exe' in WORKFLOW and 'piper_exe.exe' in WORKFLOW,
+    "CI applies the tracked static-runtime patch before configuring Piper":
+        'git -C third_party/piper apply --check $staticCrtPatch' in WORKFLOW
+        and 'git -C third_party/piper apply $staticCrtPatch' in WORKFLOW,
+    "Both separately configured Piper dependencies use the static MSVC runtime":
+        PIPER_PATCH.count('-DCMAKE_POLICY_DEFAULT_CMP0091:STRING=NEW') == 2
+        and PIPER_PATCH.count('-DCMAKE_MSVC_RUNTIME_LIBRARY:STRING=MultiThreaded') == 2,
+    "CI defines the llama license directory before staging upstream notices":
+        '$llamaLicenseRoot = Join-Path $thirdParty "llama.cpp"' in WORKFLOW
+        and 'New-Item -ItemType Directory -Force -Path $llamaLicenseRoot' in WORKFLOW,
     "CI verifies the bundled voice SHA256":
         '9127a559e11603f10b366d1a20ac7426826081dbc521de4c2420c57728d73f0f' in WORKFLOW,
     "CI smoke-tests Piper synthesis after staging the portable package":
